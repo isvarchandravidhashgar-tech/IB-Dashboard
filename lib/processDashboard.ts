@@ -2,6 +2,7 @@ const REMARKS = [
   "Connected ON time",
   "Delay Manifested",
   "Manifested ON_Time (Dock Miss)",
+  "Report Error (Intransit_from_bagging_dc not shown)",
   "Breach by design",
   "Not Manifested",
 ];
@@ -103,6 +104,9 @@ export function processDashboard(workingData: any[]) {
   delayManifested: remarkSummary["Delay Manifested"],
 
   manifestedOnTime: remarkSummary["Manifested ON_Time (Dock Miss)"],
+
+  reportError:
+    remarkSummary["Report Error (Intransit_from_bagging_dc not shown)"],
 
   breachByDesign: remarkSummary["Breach by design"],
 

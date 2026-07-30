@@ -494,7 +494,7 @@ className="bg-green-600 text-white px-8 py-4 rounded-xl text-lg hover:bg-green-7
 
 
 
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-5">
 
 
 
@@ -556,6 +556,17 @@ className="bg-green-600 text-white px-8 py-4 rounded-xl text-lg hover:bg-green-7
                 </p>
 
               </div>
+              <div className="bg-white rounded-xl shadow p-5">
+
+  <h3 className="text-gray-500">
+    Report Error
+  </h3>
+
+  <p className="text-3xl font-bold text-red-600">
+    {dashboard.reportError}
+  </p>
+
+</div>
 
 
 

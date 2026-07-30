@@ -42,6 +42,9 @@ awbLookup.forEach((hubs, awb) => {
   const workingData = baseData.map((row) => {
     const mapping = mappingLookup.get(row["destination_hub"]);
 
+    console.log(row);
+
+
     return {
       ...row,
 
@@ -394,9 +397,31 @@ const remark =
     ? "Manifested ON_Time (Dock Miss)"
     : "Delay Manifested";
 
-const dockCutoff = (mapping?.["STD"] || "").trim();
-console.log("Dock Cutoff:", dockCutoff);
+    console.log("========== DEBUG ==========");
+console.log("AWB:", row["awb_number"]);
+console.log("Lane Code:", mapping?.["Lane Code"]);
+console.log("Intransit:", row["intransit_from_bagging_dc"]);
+console.log("Remark:", remark);
+console.log("===========================");
 
+const dockCutoff = String(mapping?.["STD"] || "").trim();
+
+// Existing Breach by design
+// ===== Report Error should get highest priority =====
+// ===== Report Error should get highest priority =====
+
+const lane = String(mapping?.["Lane Code"] || "").trim();
+const inTransit = String(row["intransit_from_bagging_dc"] || "").trim();
+
+if (
+  lane === "OneNCR DC" &&
+  inTransit === "" &&
+  remark === "Manifested ON_Time (Dock Miss)"
+) {
+  return "Report Error (Intransit_from_bagging_dc not shown)";
+}
+
+// ===== Breach by design =====
 if (
   (remark === "Manifested ON_Time (Dock Miss)" ||
     remark === "Delay Manifested") &&
