@@ -1,440 +1,224 @@
 export function createWorkingFile(
   baseData: any[],
-  mappingData: any[],
-  manifestData: any[]
+  referenceData: {
+    Lane?: any[];
+    "Sort Codes"?: any[];
+  }
 ) {
-  // Fast lookup for Mapping File
-  const mappingLookup = new Map();
+  console.log("========== IB PROCESSING STARTED ==========");
 
-  mappingData.forEach((row) => {
-    mappingLookup.set(row["hub_name"], row);
+  console.log("Total Base Rows:", baseData.length);
+
+  const laneData = referenceData?.Lane || [];
+  const sortCodeData = referenceData?.["Sort Codes"] || [];
+
+  console.log("Lane Rows:", laneData.length);
+  console.log("Sort Codes Rows:", sortCodeData.length);
+
+  // ==========================================
+  // DEBUG
+  // ==========================================
+
+  console.log("BASE FIRST ROW:", baseData[0]);
+  console.log("LANE FIRST ROW:", laneData[0]);
+  console.log("SORT CODE FIRST ROW:", sortCodeData[0]);
+
+  console.log(
+    "BASE COLUMNS:",
+    baseData.length > 0 ? Object.keys(baseData[0]) : []
+  );
+
+  console.log(
+    "LANE COLUMNS:",
+    laneData.length > 0 ? Object.keys(laneData[0]) : []
+  );
+
+  console.log(
+    "SORT CODE COLUMNS:",
+    sortCodeData.length > 0
+      ? Object.keys(sortCodeData[0])
+      : []
+  );
+
+  // ==========================================
+  // LANE LOOKUP
+  //
+  // Google Sheet:
+  // hub_name → Next Location
+  // ==========================================
+
+  const laneMap = new Map<string, any>();
+
+  laneData.forEach((laneRow) => {
+    const hubName = String(
+      laneRow["hub_name"] ?? ""
+    )
+      .trim()
+      .toLowerCase();
+
+    if (hubName) {
+      laneMap.set(hubName, laneRow);
+    }
   });
-  const awbLookup = new Map();
 
-manifestData.forEach((row) => {
-  const awb = row["awb_number"];
-  const hub = row["scanned_location"];
+  // ==========================================
+  // SORT CODE LOOKUP
+  //
+  // Next Destination → Staging Zone / Cage
+  // ==========================================
 
-  if (!awbLookup.has(awb)) {
-    awbLookup.set(awb, []);
-  }
+  const sortCodeMap = new Map<string, any>();
 
-  awbLookup.get(awb).push(hub);
-});
-const manifestRemarkLookup = new Map();
+  sortCodeData.forEach((sortRow) => {
+    const destination = String(
+      sortRow["Next Destination"] ?? ""
+    )
+      .trim()
+      .toLowerCase();
 
-awbLookup.forEach((hubs, awb) => {
-  if (
-    hubs.includes("NCR Bamnoli DC") &&
-    hubs.includes("NCR Bilaspur DC")
-  ) {
-    manifestRemarkLookup.set(
-      awb,
-      "Process at Bamnoli then connected at Bilaspur after cutoff"
-    );
-  } else {
-    manifestRemarkLookup.set(
-      awb,
-      hubs[hubs.length - 1]
-    );
-  }
-});
+    if (destination) {
+      sortCodeMap.set(destination, sortRow);
+    }
+  });
+
+  // ==========================================
+  // PROCESS BASE DATA
+  // ==========================================
+
   const workingData = baseData.map((row) => {
-    const mapping = mappingLookup.get(row["destination_hub"]);
 
-    console.log(row);
+    // ========================================
+    // L - Type
+    // ========================================
 
+    let type = "";
+
+    if (
+      row["Manifest Type"] ===
+      "Connecting DC to Bagging DC"
+    ) {
+      type = "ODC Bags";
+    } else if (
+      row["Manifest Type"] === "DC to DC"
+    ) {
+      type = "DSC Bags";
+    } else if (
+      row["Manifest Type"] ===
+      "Origin DC to Hub"
+    ) {
+      type = "Sorting Bags";
+    }
+
+    // ========================================
+    // BASE → LANE MATCH
+    //
+    // Base File:
+    // Manifest destination
+    //
+    // Google Sheet Lane:
+    // hub_name
+    // ========================================
+
+    const hubName = String(
+      row["Manifest destination"] ?? ""
+    )
+      .trim()
+      .toLowerCase();
+
+    const laneRow = laneMap.get(hubName);
+
+    // Debug first row
+    if (baseData.indexOf(row) === 0) {
+      console.log(
+        "TEST BASE Manifest destination:",
+        row["Manifest destination"]
+      );
+
+      console.log(
+        "LANE MATCH:",
+        laneRow
+      );
+    }
+
+    // ========================================
+    // M - Next Location
+    // ========================================
+
+    const nextLocation =
+      laneRow?.["Next Location"] ?? "";
+
+    // ========================================
+    // NEXT LOCATION → SORT CODE
+    // ========================================
+
+    const destinationKey = String(
+      nextLocation
+    )
+      .trim()
+      .toLowerCase();
+
+    const sortRow =
+      sortCodeMap.get(destinationKey);
+
+    // ========================================
+    // N - Staging Zone
+    // ========================================
+
+    const stagingZone =
+      sortRow?.["Staging Zone"] ?? "";
+
+    // ========================================
+    // O - Staging Cage
+    // ========================================
+
+    const stagingCage =
+      sortRow?.["Staging Cage"] ?? "";
+
+    // ========================================
+    // P - Sort Code
+    // ========================================
+
+    let sortCode = "";
+
+    if (
+      stagingZone !== "" &&
+      stagingCage !== ""
+    ) {
+      sortCode =
+        `${stagingZone}${stagingCage}`.trim();
+    }
+
+    // ========================================
+    // RETURN FINAL ROW
+    // ========================================
 
     return {
       ...row,
 
-      // ===== New Columns =====
- Lane_1: mapping ? mapping["Lane Code"] : "",
+      Type: type,
 
-Type_1: mapping ? mapping["Lane Type"] : "",
+      "Next Location": nextLocation,
 
-Dock_Cut_off_1: mapping ? mapping["STD"] : "",
+      "Staging Zone": stagingZone,
 
-Processing_cut_off_1: (() => {
-  let dock = mapping ? mapping["STD"] : "";
+      "Staging Cage": stagingCage,
 
-  // Default Dock Time
-  if (!dock || dock === "-") {
-    dock = "7:00 AM";
-  }
-
-  const date = new Date(`2000-01-01 ${dock}`);
-
-  // 1 hour minus
-  date.setHours(date.getHours() - 1);
-
-  return date.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-})(),
-Final_Cut_off_1:
-  row["system_assigned_mode_of_travel"] === "AIR_PRIORITY" ||
-  row["system_assigned_mode_of_travel"] === "PRIME_AIR_PRIORITY"
-    ? "06:00 AM"
-    : (() => {
-        let dock = mapping ? mapping["STD"] : "";
-
-        if (!dock || dock === "-") {
-          dock = "7:00 AM";
-        }
-
-        const date = new Date(`2000-01-01 ${dock}`);
-        date.setHours(date.getHours() - 1);
-
-        return date.toLocaleTimeString("en-US", {
-          hour: "numeric",
-          minute: "2-digit",
-          hour12: true,
-        });
-      })(),
-Ops_Remarks:
-  row["Final_remarks"] === "W24 Hrs" ||
-  row["Final_remarks"] === "W36 Hrs"
-    ? "Connected ON time"
-    : "Ops Miss",
-Pickup_Remarks: (() => {
-  const picked = row["picked_date"];
-  const received = row["received_time_bagging_dc"];
-
-  // Blank received time
-  if (!received) {
-    return "Pickup Miss (Delay Picked)";
-  }
-
-  const pickedDate = new Date(picked);
-  const receivedDate = new Date(received);
-
-  const diffHours =
-    (receivedDate.getTime() - pickedDate.getTime()) / (1000 * 60 * 60);
-
-  return diffHours <= 15
-    ? "On_time Picked"
-    : "Pickup Miss (Delay Picked)";
-})(),
-"Same-Day": (() => {
-  if (!row["picked_date_only"]) return "";
-
-  const picked = new Date(row["picked_date_only"]);
-
-  const year = picked.getFullYear();
-  const month = picked.getMonth() + 1;
-  const day = picked.getDate();
-
-  let finalCutoff = "";
-
-  if (
-    row["system_assigned_mode_of_travel"] === "AIR_PRIORITY" ||
-    row["system_assigned_mode_of_travel"] === "PRIME_AIR_PRIORITY"
-  ) {
-    finalCutoff = "06:00 AM";
-  } else {
-    let dock = mapping ? mapping["STD"] : "";
-
-    if (!dock || dock === "-") {
-      dock = "7:00 AM";
-    }
-
-    const date = new Date(`2000-01-01 ${dock}`);
-    date.setHours(date.getHours() - 1);
-
-    finalCutoff = date.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    });
-  }
-
-  const [time, ampm] = finalCutoff.split(" ");
-  let [hour, minute] = time.split(":").map(Number);
-
-  if (ampm === "PM" && hour !== 12) hour += 12;
-  if (ampm === "AM" && hour === 12) hour = 0;
-
-  return `${year}-${month}-${day} ${hour}:${String(minute).padStart(2, "0")}`;
-})(),
-"Next-Day": (() => {
-  if (!row["picked_date_only"]) return "";
-
-  const picked = new Date(row["picked_date_only"]);
-
-  // Add 1 day
-  picked.setDate(picked.getDate() + 1);
-
-  const year = picked.getFullYear();
-  const month = picked.getMonth() + 1;
-  const day = picked.getDate();
-
-  let finalCutoff = "";
-
-  if (
-    row["system_assigned_mode_of_travel"] === "AIR_PRIORITY" ||
-    row["system_assigned_mode_of_travel"] === "PRIME_AIR_PRIORITY"
-  ) {
-    finalCutoff = "06:00 AM";
-  } else {
-    let dock = mapping ? mapping["STD"] : "";
-
-    if (!dock || dock === "-") {
-      dock = "7:00 AM";
-    }
-
-    const date = new Date(`2000-01-01 ${dock}`);
-    date.setHours(date.getHours() - 1);
-
-    finalCutoff = date.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    });
-  }
-
-  const [time, ampm] = finalCutoff.split(" ");
-  let [hour, minute] = time.split(":").map(Number);
-
-  if (ampm === "PM" && hour !== 12) hour += 12;
-  if (ampm === "AM" && hour === 12) hour = 0;
-
-  return `${year}-${month}-${day} ${hour}:${String(minute).padStart(2, "0")}`;
-})(),
-"Zonal Remark": (() => {
-  const manifested = row["manifest_creation_bagging_dc"];
-
-  // Agar Manifest blank hai
-  if (!manifested) {
-    return "Not Manifested";
-  }
-
-  // Same-Day Date
-  const picked = new Date(row["picked_date_only"]);
-
-  // Final Cutoff Time
-  let finalCutoff = "";
-
-  if (
-    row["system_assigned_mode_of_travel"] === "AIR_PRIORITY" ||
-    row["system_assigned_mode_of_travel"] === "PRIME_AIR_PRIORITY"
-  ) {
-    finalCutoff = "06:00 AM";
-  } else {
-    let dock = mapping ? mapping["STD"] : "";
-
-    if (!dock || dock === "-") {
-      dock = "7:00 AM";
-    }
-
-    const d = new Date(`2000-01-01 ${dock}`);
-    d.setHours(d.getHours() - 1);
-
-    finalCutoff = d.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    });
-  }
-
-  // Same-Day DateTime
-  const sameDay = new Date(picked);
-
-  const [time, ampm] = finalCutoff.split(" ");
-  let [hour, minute] = time.split(":").map(Number);
-
-  if (ampm === "PM" && hour !== 12) hour += 12;
-  if (ampm === "AM" && hour === 12) hour = 0;
-
-  sameDay.setHours(hour, minute, 0, 0);
-
-  // Compare
-  const manifestTime = new Date(manifested);
-
-const remark =
-  manifestTime <= sameDay
-    ? "Manifested ON_Time (Dock Miss)"
-    : "Delay Manifested";
-
-// Dock Cutoff check
-const dockCutoff = String(mapping?.["STD"] || "").trim();
-
-if (
-  (remark === "Manifested ON_Time (Dock Miss)" ||
-    remark === "Delay Manifested") &&
-  (dockCutoff === "05:00 AM" || dockCutoff === "5:00 AM")
-) {
-  return "Breach by design";
-}
-return remark;
-})(),
-"Zonal+National_Remarks Day 1": (() => {
-  const manifested = row["manifest_creation_bagging_dc"];
-
-  // Agar Manifest blank hai
-  if (!manifested) {
-    return "Not Manifested";
-  }
-
-  // Next-Day Date
-  const picked = new Date(row["picked_date_only"]);
-  picked.setDate(picked.getDate() + 1);
-
-  // Final Cutoff Time
-  let finalCutoff = "";
-
-  if (
-    row["system_assigned_mode_of_travel"] === "AIR_PRIORITY" ||
-    row["system_assigned_mode_of_travel"] === "PRIME_AIR_PRIORITY"
-  ) {
-    finalCutoff = "06:00 AM";
-  } else {
-    let dock = mapping ? mapping["STD"] : "";
-
-    if (!dock || dock === "-") {
-      dock = "7:00 AM";
-    }
-
-    const d = new Date(`2000-01-01 ${dock}`);
-    d.setHours(d.getHours() - 1);
-
-    finalCutoff = d.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    });
-  }
-
-  // Next-Day DateTime
-  const nextDay = new Date(picked);
-
-  const [time, ampm] = finalCutoff.split(" ");
-  let [hour, minute] = time.split(":").map(Number);
-
-  if (ampm === "PM" && hour !== 12) hour += 12;
-  if (ampm === "AM" && hour === 12) hour = 0;
-
-  nextDay.setHours(hour, minute, 0, 0);
-
-  const manifestTime = new Date(manifested);
-
-const remark =
-  manifestTime <= nextDay
-    ? "Manifested ON_Time (Dock Miss)"
-    : "Delay Manifested";
-
-const dockCutoff = String(mapping?.["STD"] || "").trim();
-
-if (
-  (remark === "Manifested ON_Time (Dock Miss)" ||
-    remark === "Delay Manifested") &&
-  (dockCutoff === "05:00 AM" || dockCutoff === "5:00 AM")
-) {
-  return "Breach by design";
-}
-
-return remark;
-})(),
-Manifested_ODC_1:
-  manifestRemarkLookup.get(row["awb_number"]) || "NCR Bamnoli DC",
-
-Consol_Ops_Remarks: (() => {
-  // CD = Ops_Remarks
-  if (row["Final_remarks"] === "W24 Hrs" || row["Final_remarks"] === "W36 Hrs") {
-    return "Connected ON time";
-  }
-
-  // CI = Zonal+National_Remarks Day 1
-  const manifested = row["manifest_creation_bagging_dc"];
-
-  if (!manifested) {
-    return "Not Manifested";
-  }
-
-  // Next-Day Date
-  const picked = new Date(row["picked_date_only"]);
-  picked.setDate(picked.getDate() + 1);
-
-  // Final Cutoff
-  let finalCutoff = "";
-
-  if (
-    row["system_assigned_mode_of_travel"] === "AIR_PRIORITY" ||
-    row["system_assigned_mode_of_travel"] === "PRIME_AIR_PRIORITY"
-  ) {
-    finalCutoff = "06:00 AM";
-  } else {
-    let dock = mapping ? mapping["STD"] : "";
-
-    if (!dock || dock === "-") {
-      dock = "7:00 AM";
-    }
-
-    const d = new Date(`2000-01-01 ${dock}`);
-    d.setHours(d.getHours() - 1);
-
-    finalCutoff = d.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    });
-  }
-
-  const [time, ampm] = finalCutoff.split(" ");
-  let [hour, minute] = time.split(":").map(Number);
-
-  if (ampm === "PM" && hour !== 12) hour += 12;
-  if (ampm === "AM" && hour === 12) hour = 0;
-
-  picked.setHours(hour, minute, 0, 0);
-
-  const manifestTime = new Date(manifested);
-
-const remark =
-  manifestTime <= picked
-    ? "Manifested ON_Time (Dock Miss)"
-    : "Delay Manifested";
-
-    console.log("========== DEBUG ==========");
-console.log("AWB:", row["awb_number"]);
-console.log("Lane Code:", mapping?.["Lane Code"]);
-console.log("Intransit:", row["intransit_from_bagging_dc"]);
-console.log("Remark:", remark);
-console.log("===========================");
-
-const dockCutoff = String(mapping?.["STD"] || "").trim();
-
-// Existing Breach by design
-// ===== Report Error should get highest priority =====
-// ===== Report Error should get highest priority =====
-
-const lane = String(mapping?.["Lane Code"] || "").trim();
-const inTransit = String(row["intransit_from_bagging_dc"] || "").trim();
-
-if (
-  lane === "OneNCR DC" &&
-  inTransit === "" &&
-  remark === "Manifested ON_Time (Dock Miss)"
-) {
-  return "Report Error (Intransit_from_bagging_dc not shown)";
-}
-
-// ===== Breach by design =====
-if (
-  (remark === "Manifested ON_Time (Dock Miss)" ||
-    remark === "Delay Manifested") &&
-  (dockCutoff === "05:00 AM" || dockCutoff === "5:00 AM")
-) {
-  return "Breach by design";
-}
-
-return remark;
-})(),
-Remarks1: "",
+      "Sort Code": sortCode,
     };
   });
+
+  console.log(
+    "IB Processing Completed"
+  );
+
+  console.log(
+    "Generated Rows:",
+    workingData.length
+  );
+
+  console.log(
+    "=========================================="
+  );
 
   return workingData;
 }

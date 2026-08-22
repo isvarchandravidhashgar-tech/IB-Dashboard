@@ -1,253 +1,393 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import UploadCard from "@/components/UploadCard";
 import { createWorkingFile } from "@/lib/createWorkingFile";
+import {
+  createTypeSummary,
+  createTop6HubSummary,
+} from "@/lib/createSummaryReport";
 import { downloadCSV } from "@/lib/downloadCSV";
-import { processDashboard } from "@/lib/processDashboard";
-import { createSummaryReport } from "@/lib/createSummaryReport";
-
-
-
 
 export default function Home() {
+  const [baseData, setBaseData] = useState<any[]>([]);
 
-const [baseData, setBaseData] = useState<any[]>([]);
-const [mappingData, setMappingData] = useState<any[]>([]);
-const [manifestData, setManifestData] = useState<any[]>([]);
-const [dashboard, setDashboard] = useState<any>(null);
-const [workingData, setWorkingData] = useState<any[]>([]);
-
-const [selectedRemarks, setSelectedRemarks] = useState<string[]>([]);
-const [selectedManifest, setSelectedManifest] = useState<string[]>([]);
-const [selectedClient, setSelectedClient] = useState<string[]>([]);
-
-const [summaryReport, setSummaryReport] = useState<any[]>([]);
-
-const remarkOptions = [...new Set(workingData.map(row => row.Consol_Ops_Remarks).filter(Boolean))];
-
-const manifestOptions = [...new Set(workingData.map(row => row.Manifested_ODC_1).filter(Boolean))];
-
-const clientOptions = [...new Set(workingData.map(row => row.client).filter(Boolean))];
-
-const handleFileLoaded = (
-  fileType: string,
-  data: any[],
-  fileName: string
-) => {
-
-    console.log(fileType, fileName, data.length);
-
-
-    if (fileType === "base") {
-      setBaseData(data);
-    }
-
-    if (fileType === "mapping") {
-      setMappingData(data);
-    }
-
-    if (fileType === "manifest") {
-      setManifestData(data);
-    }
-
-  };
-
-
-
-  const generateDashboard = () => {
-
-    if (
-      baseData.length === 0 ||
-      mappingData.length === 0 ||
-      manifestData.length === 0
-    ) {
-
-      alert("Please upload all three files.");
-      return;
-
-    }
-
-
-
-    console.time("1. createWorkingFile");
-
-const generatedData = createWorkingFile(
-  baseData,
-  mappingData,
-  manifestData
-);
-
-console.timeEnd("1. createWorkingFile");
-
-setWorkingData(generatedData);
-
-console.time("2. processDashboard");
-
-const dashboardData = processDashboard(generatedData);
-
-console.timeEnd("2. processDashboard");
-
-setDashboard(dashboardData);
-
-console.time("3. createSummaryReport");
-
-const summary = createSummaryReport(
-  generatedData,
-  selectedRemarks,
-  selectedManifest,
-  selectedClient
-);
-
-console.timeEnd("3. createSummaryReport");
-
-setSummaryReport(summary);
-
-
-
-    
-
-
-    alert("Working File Generated Successfully.");
-
-  };
-const downloadWorkingFile = () => {
-  if (workingData.length === 0) {
-    alert("Please Generate Dashboard First");
-    return;
-  }
-
-  downloadCSV(workingData, "WH_ODC_Working_File.csv");
-};
-
-const downloadGrandTotal = () => {
-  const filteredData = workingData.filter((row: any) => {
-
-    const remarkMatch =
-      selectedRemarks.length === 0 ||
-      selectedRemarks.includes(row.Consol_Ops_Remarks);
-
-    const manifestMatch =
-      selectedManifest.length === 0 ||
-      selectedManifest.includes(row.Manifested_ODC_1);
-
-    const clientMatch =
-      selectedClient.length === 0 ||
-      selectedClient.includes(row.client);
-
-    return remarkMatch && manifestMatch && clientMatch;
+  const [referenceData, setReferenceData] = useState<any>({
+    Lane: [],
+    "Sort Codes": [],
   });
 
-  downloadCSV(filteredData, "Grand_Total.csv");
-};
+  const [workingData, setWorkingData] = useState<any[]>([]);
 
+  const [typeSummary, setTypeSummary] = useState<any[]>([]);
+  const [top6HubSummary, setTop6HubSummary] = useState<any[]>([]);
 
+  const [loadingReference, setLoadingReference] = useState(true);
+
+  // ==========================================
+  // LOAD REFERENCE DATA
+  // ==========================================
+
+  useEffect(() => {
+    const loadReferenceData = async () => {
+      try {
+        setLoadingReference(true);
+
+        console.log(
+          "Loading IB Reference Data from Google Sheet..."
+        );
+
+        const response = await fetch(
+          "/api/reference-data"
+        );
+
+        if (!response.ok) {
+          throw new Error(
+            `Reference API failed with status ${response.status}`
+          );
+        }
+
+        const data = await response.json();
+
+        console.log(
+          "Google Sheet Reference Data:",
+          data
+        );
+
+        console.log(
+          "Lane Rows:",
+          data?.Lane?.length || 0
+        );
+
+        console.log(
+          "Sort Codes Rows:",
+          data?.["Sort Codes"]?.length || 0
+        );
+
+        setReferenceData({
+          Lane: data?.Lane || [],
+          "Sort Codes":
+            data?.["Sort Codes"] || [],
+        });
+      } catch (error) {
+        console.error(
+          "IB Reference API Error:",
+          error
+        );
+
+        alert(
+          "Google Sheet Reference Data load nahi ho paya. Please check API."
+        );
+      } finally {
+        setLoadingReference(false);
+      }
+    };
+
+    loadReferenceData();
+  }, []);
+
+  // ==========================================
+  // BASE FILE UPLOAD
+  // ==========================================
+
+  const handleFileLoaded = (
+    fileType: string,
+    data: any,
+    fileName: string
+  ) => {
+    console.log(
+      "File Loaded:",
+      fileName
+    );
+
+    console.log(
+      "File Type:",
+      fileType
+    );
+
+    if (fileType === "base") {
+      console.log(
+        "Base Rows:",
+        data.length
+      );
+
+      setBaseData(data);
+
+      // Clear previous generated data
+      setWorkingData([]);
+
+      // Clear previous summaries
+      setTypeSummary([]);
+      setTop6HubSummary([]);
+    }
+  };
+
+  // ==========================================
+  // GENERATE IB DATA
+  // ==========================================
+
+  const generateDashboard = () => {
+    if (baseData.length === 0) {
+      alert(
+        "Please upload Base File first."
+      );
+      return;
+    }
+
+    if (loadingReference) {
+      alert(
+        "Google Sheet Reference Data is still loading. Please wait."
+      );
+      return;
+    }
+
+    if (
+      !referenceData ||
+      !referenceData.Lane ||
+      !referenceData["Sort Codes"] ||
+      referenceData.Lane.length === 0 ||
+      referenceData["Sort Codes"].length === 0
+    ) {
+      alert(
+        "Google Sheet se Lane / Sort Codes data load nahi hua."
+      );
+      return;
+    }
+
+    try {
+      console.time(
+        "IB Processing"
+      );
+
+      // Create Working Data
+      const generatedData =
+        createWorkingFile(
+          baseData,
+          referenceData
+        );
+
+      console.timeEnd(
+        "IB Processing"
+      );
+
+      // Save Working Data
+      setWorkingData(
+        generatedData
+      );
+
+      // ========================================
+      // CREATE SUMMARY REPORTS
+      // ========================================
+
+      const typeSummaryData =
+        createTypeSummary(
+          generatedData
+        );
+
+      const top6HubSummaryData =
+        createTop6HubSummary(
+          generatedData
+        );
+
+      // Save Summary Data
+      setTypeSummary(
+        typeSummaryData
+      );
+
+      setTop6HubSummary(
+        top6HubSummaryData
+      );
+
+      // Debug
+      console.log(
+        "Type Summary:",
+        typeSummaryData
+      );
+
+      console.log(
+        "Top 6 Hub Summary:",
+        top6HubSummaryData
+      );
+
+      alert(
+        "IB Working File Generated Successfully."
+      );
+    } catch (error) {
+      console.error(
+        "IB Processing Error:",
+        error
+      );
+
+      alert(
+        "Error while processing the Base File."
+      );
+    }
+  };
+
+  // ==========================================
+  // DOWNLOAD GENERATED DATA
+  // ==========================================
+
+  const downloadWorkingFile = () => {
+    if (workingData.length === 0) {
+      alert(
+        "Please Generate IB Data First."
+      );
+      return;
+    }
+
+    downloadCSV(
+      workingData,
+      "IB_Working_File.csv"
+    );
+  };
+
+  // ==========================================
+  // UI
+  // ==========================================
 
   return (
-
     <main className="min-h-screen bg-slate-100">
 
+      {/* ====================================== */}
+      {/* HEADER */}
+      {/* ====================================== */}
 
-      <header className="bg-emerald-700 text-white shadow-lg">
+      <header className="bg-indigo-700 text-white shadow-lg">
 
         <div className="max-w-7xl mx-auto px-6 py-5">
 
           <h1 className="text-3xl font-bold">
-            SHADOWFAX WH ODC Dashboard
+            SHADOWFAX IB Dashboard
           </h1>
 
-          <p className="text-emerald-100 mt-1">
-            Warehouse Operations Dashboard
+          <p className="text-indigo-100 mt-1">
+            Inbound Operations Dashboard
           </p>
 
         </div>
 
       </header>
 
-
-
-
       <section className="max-w-7xl mx-auto px-6 mt-8">
 
+        {/* ====================================== */}
+        {/* UPLOAD SECTION */}
+        {/* ====================================== */}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
+          {/* Base File */}
 
           <UploadCard
-            title="📂 Base File"
+            title="📂 IB Base File"
             buttonText="Upload Base File"
-            color="bg-emerald-600 hover:bg-emerald-700"
+            color="bg-indigo-600 hover:bg-indigo-700"
             fileType="base"
-            onFileLoaded={handleFileLoaded}
+            onFileLoaded={
+              handleFileLoaded
+            }
           />
 
+          {/* Reference Data */}
 
+          <div className="bg-white rounded-xl shadow p-6">
 
-          <UploadCard
-            title="📂 Mapping File"
-            buttonText="Upload Mapping"
-            color="bg-blue-600 hover:bg-blue-700"
-            fileType="mapping"
-            onFileLoaded={handleFileLoaded}
-          />
+            <h2 className="text-lg font-bold text-gray-700 mb-4">
+              📊 IB Reference Data
+            </h2>
 
+            {loadingReference ? (
 
+              <div className="text-yellow-600">
+                ⏳ Loading Lane & Sort Codes from Google Sheet...
+              </div>
 
-          <UploadCard
-            title="📂 Manifest File"
-            buttonText="Upload Manifest"
-            color="bg-orange-500 hover:bg-orange-600"
-            fileType="manifest"
-            onFileLoaded={handleFileLoaded}
-          />
+            ) : referenceData.Lane.length > 0 &&
+              referenceData[
+                "Sort Codes"
+              ].length > 0 ? (
 
+              <div className="space-y-2">
+
+                <div className="text-green-600 font-semibold">
+                  ✅ Google Sheet Connected
+                </div>
+
+                <div className="text-gray-600">
+
+                  Lane Records:{" "}
+
+                  <span className="font-bold">
+                    {
+                      referenceData.Lane
+                        .length
+                    }
+                  </span>
+
+                </div>
+
+                <div className="text-gray-600">
+
+                  Sort Code Records:{" "}
+
+                  <span className="font-bold">
+                    {
+                      referenceData[
+                        "Sort Codes"
+                      ].length
+                    }
+                  </span>
+
+                </div>
+
+              </div>
+
+            ) : (
+
+              <div className="text-red-600">
+                ❌ Reference Data not available
+              </div>
+
+            )}
+
+          </div>
 
         </div>
 
+        {/* ====================================== */}
+        {/* ACTION BUTTONS */}
+        {/* ====================================== */}
 
+        <div className="mt-8 flex justify-center gap-5">
 
+          <button
+            onClick={
+              generateDashboard
+            }
+            className="bg-black text-white px-8 py-4 rounded-xl text-lg hover:bg-gray-800"
+          >
+            🔄 Generate IB Data
+          </button>
 
+          <button
+            onClick={
+              downloadWorkingFile
+            }
+            className="bg-green-600 text-white px-8 py-4 rounded-xl text-lg hover:bg-green-700"
+          >
+            ⬇ Download IB Data
+          </button>
 
-     <div className="mt-8 flex justify-center gap-5">
+        </div>
 
+        {/* ====================================== */}
+        {/* BASIC SUMMARY CARDS */}
+        {/* ====================================== */}
 
-<button
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mt-10">
 
-onClick={generateDashboard}
-
-className="bg-black text-white px-8 py-4 rounded-xl text-lg hover:bg-gray-800"
-
->
-
-🔄 Refresh Data
-
-</button>
-
-
-
-<button
-
-onClick={downloadWorkingFile}
-
-className="bg-green-600 text-white px-8 py-4 rounded-xl text-lg hover:bg-green-700"
-
->
-
-⬇ Download Data
-
-</button>
-
-
-</div>
-
-
-
-
-
-
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-10">
-
+          {/* Base Rows */}
 
           <div className="bg-white rounded-xl shadow p-6">
 
@@ -261,534 +401,329 @@ className="bg-green-600 text-white px-8 py-4 rounded-xl text-lg hover:bg-green-7
 
           </div>
 
-
-
-
+          {/* Lane Rows */}
 
           <div className="bg-white rounded-xl shadow p-6">
 
             <h2 className="text-gray-500">
-              Mapping Rows
+              Lane Rows
             </h2>
 
             <p className="text-3xl font-bold">
-              {mappingData.length}
+              {
+                referenceData.Lane
+                  .length
+              }
             </p>
 
           </div>
 
-
-
-
+          {/* Sort Code Rows */}
 
           <div className="bg-white rounded-xl shadow p-6">
 
             <h2 className="text-gray-500">
-              Manifest Rows
+              Sort Code Rows
             </h2>
 
             <p className="text-3xl font-bold">
-              {manifestData.length}
+              {
+                referenceData[
+                  "Sort Codes"
+                ].length
+              }
             </p>
 
           </div>
 
+          {/* Generated Rows */}
 
+          <div className="bg-white rounded-xl shadow p-6">
+
+            <h2 className="text-gray-500">
+              Generated Rows
+            </h2>
+
+            <p className="text-3xl font-bold">
+              {workingData.length}
+            </p>
+
+          </div>
 
         </div>
 
+        {/* ====================================== */}
+        {/* IB SUMMARY REPORTS */}
+        {/* ====================================== */}
 
+        {workingData.length > 0 && (
 
+          <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-8">
 
+            {/* ================================== */}
+            {/* 1ST SUMMARY - TYPE WISE */}
+            {/* ================================== */}
 
+            <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-indigo-100">
 
+              {/* Summary Header */}
 
-        {dashboard && (
+              <div className="bg-indigo-600 px-6 py-4">
 
-          <div className="mt-10">
-
-
-            <h2 className="text-2xl font-bold mb-5">
-              Dashboard Summary
-            </h2>
-            <div className="bg-white rounded-xl shadow p-6 mb-8">
-
-  <h3 className="text-lg font-bold mb-5">
-    Dashboard Summary
-  </h3>
-
-  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-
-    <div>
-      <label className="block text-sm font-medium mb-2">
-        Remarks
-      </label>
-
-      <select
-  className="w-full border rounded-lg p-2"
-  value={selectedRemarks[0] || ""}
-  onChange={(e) => {
-    const value = e.target.value;
-
-    const remarks = value ? [value] : [];
-
-    setSelectedRemarks(remarks);
-
-    setSummaryReport(
-      createSummaryReport(
-        workingData,
-        remarks,
-        selectedManifest,
-        selectedClient
-      )
-    );
-  }}
->
-  <option value="">All Remarks</option>
-
-  {remarkOptions.map((item) => (
-    <option key={item} value={item}>
-      {item}
-    </option>
-  ))}
-</select>
-    </div>
-
-    <div>
-      <label className="block text-sm font-medium mb-2">
-        Manifest
-      </label>
-
-      <select
-  className="w-full border rounded-lg p-2"
-  value={selectedManifest[0] || ""}
-  onChange={(e) => {
-    const value = e.target.value;
-
-    const manifest = value ? [value] : [];
-
-    setSelectedManifest(manifest);
-
-    setSummaryReport(
-      createSummaryReport(
-        workingData,
-        selectedRemarks,
-        manifest,
-        selectedClient
-      )
-    );
-  }}
->
-  <option value="">All Manifest</option>
-
-  {manifestOptions.map((item) => (
-    <option key={item} value={item}>
-      {item}
-    </option>
-  ))}
-</select>
-    </div>
-
-    <div>
-      <label className="block text-sm font-medium mb-2">
-        Client
-      </label>
-
-      <select
-  className="w-full border rounded-lg p-2"
-  value={selectedClient[0] || ""}
-  onChange={(e) => {
-    const value = e.target.value;
-
-    const client = value ? [value] : [];
-
-    setSelectedClient(client);
-
-    setSummaryReport(
-      createSummaryReport(
-        workingData,
-        selectedRemarks,
-        selectedManifest,
-        client
-      )
-    );
-  }}
->
-  <option value="">All Client</option>
-
-  {clientOptions.map((item) => (
-    <option key={item} value={item}>
-      {item}
-    </option>
-  ))}
-</select>
-    </div>
-
-  </div>
-
-  <div className="overflow-x-auto">
-
-    <table className="w-full border text-sm">
-
-      <thead className="bg-gray-100">
-
-        <tr>
-          <th className="border p-2">Lane</th>
-          <th className="border p-2">Dock Cutoff</th>
-          <th className="border p-2">Shipment</th>
-          <th className="border p-2">% of Total</th>
-        </tr>
-
-      </thead>
-
-      <tbody>
-
-        {summaryReport.map((row, index) => (
-
-          <tr key={index}>
-
-            <td className="border p-2">{row.lane}</td>
-
-            <td className="border p-2">{row.cutoff}</td>
-
-            <td className="border p-2 text-center">
-              {row.shipment}
-            </td>
-
-            <td className="border p-2 text-center">
-              {row.percent}
-            </td>
-
-          </tr>
-
-        ))}
-<tr
-  className="bg-gray-200 font-bold cursor-pointer hover:bg-blue-200"
-  onClick={downloadGrandTotal}
->
-  <td className="border p-2" colSpan={2}>
-    Grand Total
-  </td>
-
-  <td className="border p-2 text-center">
-    {summaryReport.reduce(
-      (sum, row) => sum + Number(row.shipment || 0),
-      0
-    )}
-  </td>
-
-  <td className="border p-2 text-center">
-    100%
-  </td>
-</tr>
-      </tbody>
-
-    </table>
-
-  </div>
-
-</div>
-            
-
-
-
-
-
-            <div className="grid grid-cols-1 md:grid-cols-6 gap-5">
-
-
-
-              <div className="bg-white rounded-xl shadow p-5">
-
-                <h3 className="text-gray-500">
-                  Total Shipments
-                </h3>
-
-                <p className="text-3xl font-bold">
-                  {dashboard.totalRows}
-                </p>
+                <h2 className="text-xl font-extrabold text-white">
+                  1st Summary — Type-wise
+                </h2>
 
               </div>
 
+              {/* Summary Table */}
 
+              <div className="p-6">
 
+                <div className="overflow-x-auto">
 
-              <div className="bg-white rounded-xl shadow p-5">
+                  <table className="w-full border-collapse text-sm">
 
-                <h3 className="text-gray-500">
-                  Connected ON Time
-                </h3>
+                    <thead className="bg-indigo-50">
 
-                <p className="text-3xl font-bold">
-                  {dashboard.connectedOnTime}
-                </p>
+                      <tr>
+
+                        <th className="border border-indigo-200 p-3 text-left font-extrabold text-indigo-800">
+                          Type
+                        </th>
+
+                        <th className="border border-indigo-200 p-3 text-right font-extrabold text-indigo-800">
+                          Count of Type
+                        </th>
+
+                      </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                      {typeSummary.map(
+                        (
+                          item,
+                          index
+                        ) => (
+
+                          <tr
+                            key={index}
+                            className="hover:bg-indigo-50"
+                          >
+
+                            <td className="border border-gray-200 p-3 font-medium text-gray-700">
+                              {item.type}
+                            </td>
+
+                            <td className="border border-gray-200 p-3 text-right font-bold text-indigo-700">
+                              {item.count}
+                            </td>
+
+                          </tr>
+
+                        )
+                      )}
+
+                      {/* Grand Total */}
+
+                      <tr className="bg-indigo-100 font-extrabold">
+
+                        <td className="border border-indigo-200 p-3 text-indigo-900">
+                          Grand Total
+                        </td>
+
+                        <td className="border border-indigo-200 p-3 text-right text-indigo-900">
+                          {
+                            workingData.length
+                          }
+                        </td>
+
+                      </tr>
+
+                    </tbody>
+
+                  </table>
+
+                </div>
 
               </div>
-
-
-
-
-
-              <div className="bg-white rounded-xl shadow p-5">
-
-                <h3 className="text-gray-500">
-                  Delay Manifested
-                </h3>
-
-                <p className="text-3xl font-bold">
-                  {dashboard.delayManifested}
-                </p>
-
-              </div>
-
-
-
-
-
-              <div className="bg-white rounded-xl shadow p-5">
-
-                <h3 className="text-gray-500">
-                  Manifested ON Time
-                </h3>
-
-                <p className="text-3xl font-bold">
-                  {dashboard.manifestedOnTime}
-                </p>
-
-              </div>
-              <div className="bg-white rounded-xl shadow p-5">
-
-  <h3 className="text-gray-500">
-    Report Error
-  </h3>
-
-  <p className="text-3xl font-bold text-red-600">
-    {dashboard.reportError}
-  </p>
-
-</div>
-
-
-
-
-
-              <div className="bg-white rounded-xl shadow p-5">
-
-                <h3 className="text-gray-500">
-                  Not Manifested
-                </h3>
-
-                <p className="text-3xl font-bold">
-                  {dashboard.notManifested}
-                </p>
-
-              </div>
-
 
             </div>
 
 
+            {/* ================================== */}
+            {/* 2ND SUMMARY - TOP 6 HUBS */}
+            {/* ================================== */}
 
+            <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-emerald-100">
 
+              {/* Summary Header */}
 
+              <div className="bg-emerald-600 px-6 py-4">
 
-<div className="bg-white rounded-xl shadow p-6 mt-10">
+                <h2 className="text-xl font-extrabold text-white">
+                  2nd Summary — Top 6 Hubs
+                </h2>
 
-  <h2 className="text-xl font-bold mb-5">
-    Count Summary
-    <div className="bg-white rounded-xl shadow p-6 mt-10">
+              </div>
 
-  <h2 className="text-xl font-bold mb-5">
-    Percentage Summary
-  </h2>
+              {/* Summary Table */}
 
-  <div className="overflow-x-auto">
+              <div className="p-6">
 
-    <table className="w-full border border-gray-300 text-sm">
+                <div className="overflow-x-auto">
 
-      <thead className="bg-blue-100">
+                  <table className="w-full border-collapse text-sm">
 
-        <tr>
+                    <thead className="bg-emerald-50">
 
-          <th className="border p-2">Remarks</th>
+                      <tr>
 
-          <th className="border p-2">NCR Bamnoli DC</th>
+                        <th className="border border-emerald-200 p-3 text-left font-extrabold text-emerald-800">
+                          Next Location
+                        </th>
 
-          <th className="border p-2">NCR Bilaspur DC</th>
+                        <th className="border border-emerald-200 p-3 text-right font-extrabold text-emerald-800">
+                          Count of Type
+                        </th>
 
-          <th className="border p-2">
-            Process at Bamnoli then connected at Bilaspur after cutoff
-          </th>
+                      </tr>
 
-          <th className="border p-2">Grand Total</th>
+                    </thead>
 
-        </tr>
+                    <tbody>
 
-      </thead>
+                      {top6HubSummary.map(
+                        (
+                          item,
+                          index
+                        ) => (
 
-      <tbody>
+                          <tr
+                            key={index}
+                            className="hover:bg-emerald-50"
+                          >
 
-  {dashboard.percentageSummary.map((row: any, index: number) => (
+                            <td className="border border-gray-200 p-3 font-medium text-gray-700">
+                              {
+                                item.nextLocation
+                              }
+                            </td>
 
-    <tr key={index} className="hover:bg-gray-50">
+                            <td className="border border-gray-200 p-3 text-right font-bold text-emerald-700">
+                              {item.count}
+                            </td>
 
-      <td className="border p-2 font-semibold">
-        {row.Remarks}
-      </td>
+                          </tr>
 
-      <td className="border p-2 text-center">
-        {row["NCR Bamnoli DC"]}
-      </td>
+                        )
+                      )}
 
-      <td className="border p-2 text-center">
-        {row["NCR Bilaspur DC"]}
-      </td>
+                    </tbody>
 
-      <td className="border p-2 text-center">
-        {row["Process at Bamnoli then connected at Bilaspur after cutoff"]}
-      </td>
+                  </table>
 
-      <td className="border p-2 text-center font-bold">
-        {row["Grand Total"]}
-      </td>
+                </div>
 
-    </tr>
+              </div>
 
-  ))}
-
-</tbody>
-
-<tfoot>
-
-<tr className="bg-blue-100 font-bold">
-
-  <td className="border p-2">
-    Grand Total
-  </td>
-
-  <td className="border p-2 text-center">100%</td>
-
-  <td className="border p-2 text-center">100%</td>
-
-  <td className="border p-2 text-center">100%</td>
-
-  <td className="border p-2 text-center">100%</td>
-
-</tr>
-
-</tfoot>
-
-    </table>
-
-  </div>
-
-</div>
-  </h2>
-
-  <div className="overflow-x-auto">
-
-    <table className="w-full border border-gray-300 text-sm">
-
-      <thead className="bg-gray-100">
-
-        <tr>
-
-          <th className="border p-2">Remarks</th>
-
-          <th className="border p-2">NCR Bamnoli DC</th>
-
-          <th className="border p-2">NCR Bilaspur DC</th>
-
-          <th className="border p-2">
-            Process at Bamnoli then connected at Bilaspur after cutoff
-          </th>
-
-          <th className="border p-2">Grand Total</th>
-
-        </tr>
-
-      </thead>
-
-  <tbody>
-    
-
-  {dashboard.countSummary.map((row: any, index: number) => (
-
-    <tr key={index} className="hover:bg-gray-50">
-
-      <td className="border p-2 font-semibold">
-        {row.Remarks}
-      </td>
-
-      <td className="border p-2 text-center">
-        {row["NCR Bamnoli DC"]}
-      </td>
-
-      <td className="border p-2 text-center">
-        {row["NCR Bilaspur DC"]}
-      </td>
-
-      <td className="border p-2 text-center">
-        {row["Process at Bamnoli then connected at Bilaspur after cutoff"]}
-      </td>
-
-      <td className="border p-2 text-center font-bold">
-        {
-          row["NCR Bamnoli DC"] +
-          row["NCR Bilaspur DC"] +
-          row["Process at Bamnoli then connected at Bilaspur after cutoff"]
-        }
-      </td>
-
-    </tr>
-
-  ))}
-<tr className="bg-gray-200 font-bold">
-
-  <td className="border p-2">
-    Grand Total
-  </td>
-
-  <td className="border p-2 text-center">
-    {dashboard.manifestSummary["NCR Bamnoli DC"]}
-  </td>
-
-  <td className="border p-2 text-center">
-    {dashboard.manifestSummary["NCR Bilaspur DC"]}
-  </td>
-
-  <td className="border p-2 text-center">
-    {dashboard.manifestSummary["Process at Bamnoli then connected at Bilaspur after cutoff"]}
-  </td>
-
-  <td className="border p-2 text-center">
-    {dashboard.totalRows}
-  </td>
-
-</tr>
-</tbody>
-
-    </table>
-
-  </div>
-
-</div>
-            
-
-
-
+            </div>
 
           </div>
 
         )}
 
+        {/* ====================================== */}
+        {/* IB WORKING FILE PREVIEW */}
+        {/* ====================================== */}
 
+        {workingData.length > 0 && (
+
+          <div className="bg-white rounded-xl shadow p-6 mt-10">
+
+            <h2 className="text-xl font-bold mb-5">
+              IB Working File Preview
+            </h2>
+
+            <div className="overflow-x-auto">
+
+              <table className="w-full border text-sm">
+
+                <thead className="bg-gray-100">
+
+                  <tr>
+
+                    {Object.keys(
+                      workingData[0]
+                    ).map(
+                      (column) => (
+
+                        <th
+                          key={column}
+                          className="border p-2 whitespace-nowrap"
+                        >
+                          {column}
+                        </th>
+
+                      )
+                    )}
+
+                  </tr>
+
+                </thead>
+
+                <tbody>
+
+                  {workingData
+                    .slice(0, 20)
+                    .map(
+                      (
+                        row,
+                        index
+                      ) => (
+
+                        <tr
+                          key={index}
+                        >
+
+                          {Object.keys(
+                            workingData[0]
+                          ).map(
+                            (column) => (
+
+                              <td
+                                key={column}
+                                className="border p-2 whitespace-nowrap"
+                              >
+                                {
+                                  row[
+                                    column
+                                  ]
+                                }
+                              </td>
+
+                            )
+                          )}
+
+                        </tr>
+
+                      )
+                    )}
+
+                </tbody>
+
+              </table>
+
+            </div>
+
+          </div>
+
+        )}
 
       </section>
 
-
     </main>
-
   );
-
 }

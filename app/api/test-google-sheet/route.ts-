@@ -1,0 +1,25 @@
+import { NextResponse } from "next/server";
+import { testGoogleDriveConnection } from "@/lib/googleDrive";
+
+export async function GET() {
+  try {
+    const files = await testGoogleDriveConnection();
+
+    return NextResponse.json({
+      success: true,
+      message: "Google Drive connection successful.",
+      files,
+    });
+  } catch (error: any) {
+    console.error("Google Drive Test Error:", error);
+
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Google Drive connection failed.",
+        error: error?.message || "Unknown error",
+      },
+      { status: 500 }
+    );
+  }
+}

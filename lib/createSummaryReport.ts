@@ -60,3 +60,48 @@ export function createSummaryReport(
 
   return result;
 }
+export function createTypeSummary(data: any[]) {
+  const map = new Map<string, number>();
+
+  data.forEach((row) => {
+    const type = String(row.Type || "").trim();
+
+    if (!type) return;
+
+    map.set(type, (map.get(type) || 0) + 1);
+  });
+
+  return Array.from(map.entries())
+    .map(([type, count]) => ({
+      type,
+      count,
+    }))
+    .filter((row) => row.count > 0);
+}
+
+
+export function createTop6HubSummary(data: any[]) {
+  const map = new Map<string, number>();
+
+  data.forEach((row) => {
+    const type = String(row.Type || "").trim();
+    const nextLocation = String(row["Next Location"] || "").trim();
+
+    if (type !== "Sorting Bags") return;
+
+    if (!nextLocation) return;
+
+    map.set(
+      nextLocation,
+      (map.get(nextLocation) || 0) + 1
+    );
+  });
+
+  return Array.from(map.entries())
+    .map(([nextLocation, count]) => ({
+      nextLocation,
+      count,
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+}

@@ -7,8 +7,12 @@ type Props = {
   title: string;
   buttonText: string;
   color: string;
-  fileType: "base" | "mapping" | "manifest";
-  onFileLoaded: (fileType: string, data: any[], fileName: string) => void;
+  fileType: "base" | "reference";
+  onFileLoaded: (
+    fileType: string,
+    data: any[],
+    fileName: string
+  ) => void;
 };
 
 export default function UploadCard({
@@ -23,7 +27,9 @@ export default function UploadCard({
 
   return (
     <div className="bg-white rounded-xl shadow p-6">
-      <h2 className="font-bold text-lg mb-3">{title}</h2>
+      <h2 className="font-bold text-lg mb-3">
+        {title}
+      </h2>
 
       <button
         className={`w-full py-3 rounded-lg text-white ${color}`}
@@ -38,28 +44,66 @@ export default function UploadCard({
         accept=".xlsx,.xls,.csv"
         hidden
         onChange={async (e) => {
-  if (!e.target.files?.length) return;
+          if (!e.target.files?.length) return;
 
-  const file = e.target.files[0];
+          const file = e.target.files[0];
 
-  console.log("Selected File =", file.name);
-console.log("File Type =", fileType);
+          console.log("Selected File =", file.name);
+          console.log("File Type =", fileType);
 
-  setFileName(file.name);
+          setFileName(file.name);
 
-  const data = await readExcel(file);
+          try {
+            const data = await readExcel(
+  file,
+  fileType === "reference"
+);
 
-  console.log("File :", file.name);
-  onFileLoaded(fileType, data, file.name);
-  console.log("Rows :", data.length);
- if (data.length > 0) {
-  console.log("Columns :", Object.keys(data[0]).length);
-} else {
-  console.log("No data found in file");
+            console.log("File :", file.name);
+
+if (fileType === "base") {
+  console.log(
+    "Base Rows:",
+    data.length
+  );
+
+  if (data.length > 0) {
+    console.log(
+      "Columns:",
+      Object.keys(data[0]).length
+    );
+  }
 }
 
-  console.log(data);
-}}
+if (fileType === "reference") {
+  console.log(
+    "Lane Rows:",
+    data?.Lane?.length || 0
+  );
+
+  console.log(
+    "Sort Codes Rows:",
+    data?.["Sort Codes"]?.length || 0
+  );
+}
+
+            onFileLoaded(
+              fileType,
+              data,
+              file.name
+            );
+
+          } catch (error) {
+            console.error(
+              "File reading error:",
+              error
+            );
+
+            alert(
+              "Unable to read the selected file."
+            );
+          }
+        }}
       />
 
       <p className="text-sm text-gray-500 mt-3 break-all">
