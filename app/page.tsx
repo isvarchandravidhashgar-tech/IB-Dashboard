@@ -21,6 +21,7 @@ export default function Home() {
 
   const [typeSummary, setTypeSummary] = useState<any[]>([]);
   const [top6HubSummary, setTop6HubSummary] = useState<any[]>([]);
+  const [sortCodeSummary, setSortCodeSummary] = useState<any[]>([]);
 
   const [loadingReference, setLoadingReference] = useState(true);
 
@@ -119,6 +120,7 @@ export default function Home() {
       // Clear previous summaries
       setTypeSummary([]);
       setTop6HubSummary([]);
+      setSortCodeSummary([]);
     }
   };
 
@@ -190,14 +192,111 @@ export default function Home() {
         );
 
       // Save Summary Data
-      setTypeSummary(
-        typeSummaryData
-      );
+setTypeSummary(
+  typeSummaryData
+);
 
-      setTop6HubSummary(
-        top6HubSummaryData
-      );
+setTop6HubSummary(
+  top6HubSummaryData
+);
 
+// ========================================
+// 4TH SUMMARY - SORT CODE
+// ========================================
+
+// ========================================
+// 4TH SUMMARY - REMAINING DATA SORT CODE
+// ========================================
+
+// Top 6 Hubs ke naam
+const top6Locations = new Set(
+  top6HubSummaryData.map(
+    (item: any) =>
+      String(
+        item.nextLocation ?? ""
+      ).trim()
+  )
+);
+
+// Top 6 Hubs ko hata kar remaining data
+const remainingData =
+  generatedData.filter(
+    (row: any) => {
+
+      const nextLocation =
+        String(
+          row["Next Location"] ?? ""
+        ).trim();
+
+      return !top6Locations.has(
+        nextLocation
+      );
+    }
+  );
+
+// Remaining Data ka Sort Code Summary
+const sortCodeSummaryData =
+  Object.entries(
+    remainingData.reduce(
+      (
+        acc: Record<string, number>,
+        row: any
+      ) => {
+
+        const sortCode =
+          String(
+            row["Sort Code"] ?? ""
+          ).trim();
+
+        const key =
+          sortCode === ""
+            ? "(blank)"
+            : sortCode;
+
+        acc[key] =
+          (acc[key] || 0) + 1;
+
+        return acc;
+
+      },
+      {}
+    )
+  )
+    .map(
+      ([sortCode, count]) => ({
+        sortCode,
+        count,
+      })
+    )
+    .sort(
+      (a, b) =>
+        Number(b.count) -
+        Number(a.count)
+    );
+
+setSortCodeSummary(
+  sortCodeSummaryData
+);
+
+console.log(
+  "Total Generated Data:",
+  generatedData.length
+);
+
+console.log(
+  "Top 6 Hub Data:",
+  top6HubSummaryData
+);
+
+console.log(
+  "Remaining Data:",
+  remainingData.length
+);
+
+console.log(
+  "4th Sort Code Summary:",
+  sortCodeSummaryData
+);
       // Debug
       console.log(
         "Type Summary:",
@@ -458,7 +557,7 @@ export default function Home() {
 
         {workingData.length > 0 && (
 
-          <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
 
             {/* ================================== */}
             {/* 1ST SUMMARY - TYPE WISE */}
@@ -630,6 +729,197 @@ export default function Home() {
               </div>
 
             </div>
+            {/* ================================== */}
+            {/* 3RD SUMMARY*/}
+            {/* ================================== */}
+
+            <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-orange-100">
+
+              <div className="bg-orange-600 px-6 py-4">
+
+                <h2 className="text-xl font-extrabold text-white">
+                  3rd Summary
+                </h2>
+
+              </div>
+
+              <div className="p-6">
+
+                <div className="overflow-x-auto">
+
+                  <table className="w-full border-collapse text-sm">
+
+                    <thead className="bg-orange-50">
+
+                      <tr>
+
+                        <th className="border border-orange-200 p-3 text-left font-extrabold text-orange-800">
+                          MTLB Summary
+                        </th>
+
+                        <th className="border border-orange-200 p-3 text-right font-extrabold text-orange-800">
+                          Count
+                        </th>
+
+                      </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                      {/* Grand Total */}
+
+                      <tr className="bg-orange-100 font-extrabold">
+
+                        <td className="border border-orange-200 p-3 text-orange-900">
+                          Grand Total
+                        </td>
+
+                        <td className="border border-orange-200 p-3 text-right text-orange-900">
+                          {workingData.length}
+                        </td>
+
+                      </tr>
+
+
+                      {/* Top 6 Lanes Count */}
+
+                      <tr className="hover:bg-orange-50">
+
+                        <td className="border border-gray-200 p-3 font-medium text-gray-700">
+                          Top 6 Lanes Count
+                        </td>
+
+                        <td className="border border-gray-200 p-3 text-right font-bold text-orange-700">
+
+                          {
+                            top6HubSummary.reduce(
+                              (total, item) =>
+                                total + Number(item.count || 0),
+                              0
+                            )
+                          }
+
+                        </td>
+
+                      </tr>
+
+
+                      {/* Remaining Numbers */}
+
+                      <tr className="bg-orange-50 font-extrabold">
+
+                        <td className="border border-orange-200 p-3 text-orange-900">
+                          Remaining Numbers
+                        </td>
+
+                        <td className="border border-orange-200 p-3 text-right text-orange-900">
+
+                          {
+                            workingData.length -
+                            top6HubSummary.reduce(
+                              (total, item) =>
+                                total + Number(item.count || 0),
+                              0
+                            )
+                          }
+
+                        </td>
+
+                      </tr>
+
+                    </tbody>
+
+                  </table>
+
+                </div>
+
+              </div>
+
+            </div>
+
+
+            {/* ================================== */}
+            {/* 4TH SUMMARY - SORT CODE */}
+            {/* ================================== */}
+
+            <div className="bg-white rounded-2xl shadow-lg overflow-hidden border border-purple-100">
+
+              <div className="bg-purple-600 px-6 py-4">
+
+                <h2 className="text-xl font-extrabold text-white">
+                  4th Summary — Sort Code
+                </h2>
+
+              </div>
+
+              <div className="p-6">
+
+                <div className="overflow-x-auto">
+
+                  <table className="w-full border-collapse text-sm">
+
+                    <thead className="bg-purple-50">
+
+                      <tr>
+
+                        <th className="border border-purple-200 p-3 text-left font-extrabold text-purple-800">
+                          Sort Code
+                        </th>
+
+                        <th className="border border-purple-200 p-3 text-right font-extrabold text-purple-800">
+                          Count of Sort Code
+                        </th>
+
+                      </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                      {sortCodeSummary.map(
+                        (item, index) => (
+
+                          <tr
+                            key={index}
+                            className="hover:bg-purple-50"
+                          >
+
+                            <td className="border border-gray-200 p-3 font-medium text-gray-700">
+                              {item.sortCode}
+                            </td>
+
+                            <td className="border border-gray-200 p-3 text-right font-bold text-purple-700">
+                              {item.count}
+                            </td>
+
+                          </tr>
+
+                        )
+                      )}
+
+                      <tr className="bg-purple-100 font-extrabold">
+
+                        <td className="border border-purple-200 p-3 text-purple-900">
+                          Grand Total
+                        </td>
+
+                        <td className="border border-purple-200 p-3 text-right text-purple-900">
+                          {workingData.length}
+                        </td>
+
+                      </tr>
+
+                    </tbody>
+
+                  </table>
+
+                </div>
+
+              </div>
+
+            </div>
+
 
           </div>
 
